@@ -10,7 +10,7 @@ export default function AllotmentEngine() {
 
     const [selectedBaceId, setSelectedBaceId] = useState<string>('')
     const [selectedAshramId, setSelectedAshramId] = useState<string>('')
-    const [draftSelection, setDraftSelection] = useState<string[]>([])
+    const [draftSelection, setDraftSelection] = useState<{ roomId: string, seats: number }[]>([])
     const [allocationType, setAllocationType] = useState<'Congregation+Matajis' | 'Youth Prabhujis'>('Congregation+Matajis')
 
     useEffect(() => {
@@ -33,6 +33,16 @@ export default function AllotmentEngine() {
 
     const selectedBace = baces.find(b => b.id === selectedBaceId)
 
+    // Helper: Get occupied seats in a room
+    const getOccupiedSeats = (roomId: string) => {
+        return allotments
+            .filter(a => a.room_id === roomId)
+            .reduce((sum, a) => {
+                const r = rooms.find(rm => rm.id === roomId)
+                return sum + (a.seats_allotted || (r?.capacity_seats || 0))
+            }, 0)
+    }
+
     // Rule: Dynamic Target based on allocationType
     const peopleToAllocate = selectedBace
         ? (allocationType === 'Congregation+Matajis'
@@ -43,60 +53,57 @@ export default function AllotmentEngine() {
     // Filter rooms for the currently selected Ashram
     const currentAshramRooms = rooms.filter(r => r.ashram_id === selectedAshramId)
 
-    // Calculate capacity of currently selected rooms during draft
-    const draftCapacity = draftSelection.reduce((total, roomId) => {
-        const room = rooms.find(r => r.id === roomId)
-        return total + (room?.capacity_seats || 0)
-    }, 0)
+    // Calculate capacity of currently selected seats during draft
+    const draftCapacity = draftSelection.reduce((total, item) => total + item.seats, 0)
 
-    // Seats Left calculation: Capacity of ALL their allotted rooms (draft + existing for SPECIFIC type) - people
+    // Seats Left calculation: Actual seats allotted to this BACE/Type
     const existingTypeAllotments = allotments.filter(a => a.bace_id === selectedBaceId && a.allotment_type === allocationType)
-    const existingAllotmentRoomIds = existingTypeAllotments.map(a => a.room_id)
-
-    const existingCapacity = existingAllotmentRoomIds.reduce((total, roomId) => {
-        const room = rooms.find(r => r.id === roomId)
-        return total + (room?.capacity_seats || 0)
+    const existingCapacity = existingTypeAllotments.reduce((total, a) => {
+        const r = rooms.find(rm => rm.id === a.room_id)
+        return total + (a.seats_allotted || (r?.capacity_seats || 0))
     }, 0)
 
     const totalAllocatedCapacity = draftCapacity + existingCapacity
-    const seatsLeft = totalAllocatedCapacity - peopleToAllocate
+    const seatsLeftNeeded = peopleToAllocate - totalAllocatedCapacity
     const isFulfilled = totalAllocatedCapacity >= peopleToAllocate
 
-    function toggleRoom(roomId: string) {
-        if (draftSelection.includes(roomId)) {
-            setDraftSelection(draftSelection.filter(id => id !== roomId))
+    function toggleRoom(roomId: string, seats: number) {
+        const existing = draftSelection.find(item => item.roomId === roomId)
+        if (existing) {
+            setDraftSelection(draftSelection.filter(item => item.roomId !== roomId))
         } else {
-            setDraftSelection([...draftSelection, roomId])
+            setDraftSelection([...draftSelection, { roomId, seats }])
         }
     }
 
     async function handleAssign() {
         if (draftSelection.length === 0) return
 
-        const newAllotments = draftSelection.map(roomId => ({
+        const newAllotments = draftSelection.map(item => ({
             bace_id: selectedBaceId,
-            room_id: roomId,
-            allotment_type: allocationType
+            room_id: item.roomId,
+            allotment_type: allocationType,
+            seats_allotted: item.seats
         }))
 
         const { data, error } = await supabase.from('allotments').insert(newAllotments).select()
         if (error) {
             console.error('Error allocating rooms:', error)
-            alert('Error allocating rooms. Someone might have taken this room already.')
+            alert('Error allocating rooms. Someone might have taken these seats already.')
         } else if (data) {
             setAllotments([...allotments, ...data])
             setDraftSelection([]) // Clear draft
         }
     }
 
-    async function handleRemoveAllotment(roomId: string) {
-        if (!confirm('Remove this room allotment?')) return
-        const { error } = await supabase.from('allotments').delete().eq('room_id', roomId)
+    async function handleRemoveAllotment(allotmentId: string) {
+        if (!confirm('Remove this specific allotment?')) return
+        const { error } = await supabase.from('allotments').delete().eq('id', allotmentId)
         if (error) {
             console.error('Error removing allotment:', error)
             alert('Failed to remove allotment')
         } else {
-            setAllotments(allotments.filter(a => a.room_id !== roomId))
+            setAllotments(allotments.filter(a => a.id !== allotmentId))
         }
     }
 
@@ -118,10 +125,10 @@ export default function AllotmentEngine() {
                             const baceAllotments = allotments.filter(a => a.bace_id === bace.id)
                             const allocatedCap = baceAllotments.reduce((sum, a) => {
                                 const r = rooms.find(rm => rm.id === a.room_id)
-                                return sum + (r?.capacity_seats || 0)
+                                return sum + (a.seats_allotted || (r?.capacity_seats || 0))
                             }, 0)
-                            const needed = bace.congregation + bace.youth_matajis
-                            const isFullyAllocated = needed > 0 && allocatedCap >= needed
+                            const target = bace.congregation + bace.youth_matajis + bace.youth_prabhujis
+                            const isFullyAllocated = target > 0 && allocatedCap >= target
 
                             return (
                                 <div
@@ -137,7 +144,7 @@ export default function AllotmentEngine() {
                                         {isFullyAllocated && <Check className="w-4 h-4 text-green-500" />}
                                     </div>
                                     <div className="text-xs mt-1 text-gray-500 font-medium">
-                                        Target: {needed} Devotees
+                                        Total Capacity: {allocatedCap}/{target}
                                     </div>
                                 </div>
                             )
@@ -191,7 +198,6 @@ export default function AllotmentEngine() {
                                                 {totalAllocatedCapacity} / {peopleToAllocate}
                                             </span>
                                         </div>
-                                        {/* Progressive bar */}
                                         <div className="w-full sm:w-48 h-3 bg-black/20 rounded-full overflow-hidden border border-white/10 shadow-inner">
                                             <div
                                                 className={`h-full transition-all duration-700 rounded-full ${isFulfilled ? 'bg-green-400' : 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.5)]'}`}
@@ -205,14 +211,12 @@ export default function AllotmentEngine() {
                                                 </div>
                                             ) : (
                                                 <div className="text-[10px] font-bold text-white/90 uppercase tracking-tighter">
-                                                    {peopleToAllocate - totalAllocatedCapacity} more seats required
+                                                    {seatsLeftNeeded} more seats required
                                                 </div>
                                             )}
                                         </div>
                                     </div>
                                 </div>
-
-                                {/* Decorative elements */}
                                 <div className="absolute top-0 right-0 -translate-y-1/2 translate-x-1/2 w-32 h-32 bg-white/5 rounded-full blur-2xl" />
                             </div>
 
@@ -238,78 +242,113 @@ export default function AllotmentEngine() {
                                 </div>
                             </div>
 
-                            {/* Room Grid */}
+                            {/* Room Grid & Empty States */}
                             <div className="flex-1 overflow-y-auto p-4 md:p-6 bg-gray-50/30">
                                 {!selectedAshramId ? (
-                                    <div className="h-full flex flex-col items-center justify-center text-gray-400 py-12 px-6 text-center">
-                                        <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center shadow-xl mb-6 ring-1 ring-black/5">
-                                            <Building className="w-10 h-10 opacity-20" />
+                                    <div className="h-full flex flex-col items-center pt-8 text-center max-w-4xl mx-auto">
+                                        <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center shadow-lg mb-4 ring-1 ring-black/5">
+                                            <Building className="w-8 h-8 opacity-20" />
                                         </div>
                                         <h4 className="text-lg font-black text-gray-700">Explore Room Inventory</h4>
-                                        <p className="text-sm opacity-60 mt-2 max-w-[250px]">Select an ashram from the dropdown above to view and assign available rooms.</p>
+                                        <p className="text-sm opacity-60 mt-1 mb-8 max-w-[250px]">Select an ashram from the dropdown above to view and assign available rooms.</p>
                                     </div>
                                 ) : (
                                     <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
                                         {currentAshramRooms.map(room => {
-                                            // Check if room is taken
-                                            const existingAllotment = allotments.find(a => a.room_id === room.id)
-                                            const isTaken = !!existingAllotment
-                                            const takenByMe = existingAllotment && existingAllotment.bace_id === selectedBaceId && existingAllotment.allotment_type === allocationType
-                                            const takenByOther = existingAllotment && !takenByMe
+                                            const occupied = getOccupiedSeats(room.id)
+                                            const left = room.capacity_seats - occupied
+                                            const roomAllotments = allotments.filter(a => a.room_id === room.id)
+                                            const takenByMe = roomAllotments.some(a => a.bace_id === selectedBaceId && a.allotment_type === allocationType)
+                                            const draftItem = draftSelection.find(d => d.roomId === room.id)
+                                            const isDrafted = !!draftItem
+                                            const isFull = occupied >= room.capacity_seats
 
-                                            const isDrafted = draftSelection.includes(room.id)
-
-                                            let styling = "border-gray-200 bg-white hover:border-indigo-400 cursor-pointer text-gray-800 hover:shadow-lg hover:scale-[1.02]"
-                                            if (takenByOther) styling = "border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed text-gray-400"
-                                            if (takenByMe) styling = "border-green-300 bg-green-50/50 cursor-default text-green-900 shadow-md ring-1 ring-green-100"
-                                            if (isDrafted) styling = "border-indigo-500 bg-indigo-50 ring-2 ring-indigo-500 cursor-pointer text-indigo-900 shadow-indigo-100 shadow-lg scale-[1.02]"
+                                            let styling = "border-gray-200 bg-white hover:border-indigo-400 cursor-pointer text-gray-800 hover:shadow-lg transition-all duration-300"
+                                            if (isFull) styling = "border-gray-200 bg-gray-100 opacity-60 cursor-not-allowed text-gray-400"
+                                            if (takenByMe) styling = "border-indigo-300 bg-indigo-50/30 text-indigo-900 shadow-md ring-1 ring-indigo-100"
+                                            if (isDrafted) styling = "border-indigo-600 bg-indigo-50 ring-2 ring-indigo-500 cursor-pointer text-indigo-900 shadow-xl scale-[1.02]"
 
                                             return (
                                                 <div
                                                     key={room.id}
-                                                    className={`p-4 md:p-5 rounded-3xl border transition-all duration-300 transform ${styling}`}
+                                                    className={`p-4 md:p-5 rounded-3xl border transform ${styling}`}
                                                     onClick={() => {
-                                                        if (!isTaken) toggleRoom(room.id)
+                                                        if (!isFull && !isDrafted) toggleRoom(room.id, 1)
+                                                        else if (isDrafted) toggleRoom(room.id, 0)
                                                     }}
                                                 >
                                                     <div className="flex justify-between items-start mb-3">
                                                         <div className="flex flex-col">
-                                                            <span className="text-2xl md:text-3xl font-black leading-tight">{room.capacity_seats}</span>
-                                                            <span className="text-[10px] md:text-[11px] font-black uppercase tracking-widest opacity-50">Seats</span>
-                                                        </div>
-                                                        {takenByOther && <Lock className="w-5 h-5 opacity-40" />}
-                                                        {takenByMe && (
-                                                            <div className="bg-green-600 text-white p-1 rounded-full shadow-lg">
-                                                                <Check className="w-4 h-4" />
+                                                            <div className="flex items-baseline gap-1">
+                                                                <span className="text-2xl md:text-3xl font-black leading-tight">
+                                                                    {occupied}/{room.capacity_seats}
+                                                                </span>
                                                             </div>
-                                                        )}
+                                                            <span className="text-[10px] md:text-[11px] font-black uppercase tracking-widest opacity-50">Seats Occupied</span>
+                                                        </div>
+                                                        {isFull && <Lock className="w-5 h-5 opacity-40" />}
                                                         {isDrafted && (
-                                                            <div className="bg-indigo-600 text-white p-1 rounded-full shadow-lg animate-bounce">
+                                                            <div className="bg-indigo-600 text-white p-1 rounded-full shadow-lg animate-pulse">
                                                                 <ArrowRight className="w-4 h-4 rotate-90" />
                                                             </div>
                                                         )}
                                                     </div>
 
-                                                    {room.details && <p className="text-xs mt-1 truncate opacity-70 font-medium italic mb-2">"{room.details}"</p>}
-
-                                                    {existingAllotment && (
-                                                        <div className="mt-4 pt-3 border-t border-gray-100">
-                                                            <div className="flex justify-between items-center gap-2">
-                                                                <div className="min-w-0">
-                                                                    <p className="text-[9px] uppercase font-black opacity-40 mb-0.5">Occupied By</p>
-                                                                    <p className="text-xs font-black truncate text-indigo-950">
-                                                                        {baces.find(b => b.id === existingAllotment.bace_id)?.name || 'BACE'}
-                                                                    </p>
-                                                                </div>
-                                                                {takenByMe && (
-                                                                    <button
-                                                                        onClick={(e) => { e.stopPropagation(); handleRemoveAllotment(room.id); }}
-                                                                        className="shrink-0 bg-red-50 text-red-600 px-2.5 py-1.5 rounded-xl font-black text-[9px] hover:bg-red-600 hover:text-white transition-all uppercase shadow-sm active:scale-95"
-                                                                    >
-                                                                        Remove
-                                                                    </button>
-                                                                )}
+                                                    {/* Draft Controls */}
+                                                    {isDrafted && (
+                                                        <div className="mt-3 bg-white p-2 rounded-2xl shadow-inner border border-indigo-100 flex items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+                                                            <button
+                                                                onClick={() => {
+                                                                    const current = draftItem?.seats || 1
+                                                                    if (current > 1) {
+                                                                        setDraftSelection(draftSelection.map(d => d.roomId === room.id ? { ...d, seats: d.seats - 1 } : d))
+                                                                    }
+                                                                }}
+                                                                className="w-8 h-8 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 font-bold flex items-center justify-center transition-colors"
+                                                            >-</button>
+                                                            <div className="flex flex-col items-center">
+                                                                <span className="text-sm font-black text-indigo-600">{draftItem?.seats}</span>
+                                                                <span className="text-[8px] font-black uppercase opacity-40">Allotting</span>
                                                             </div>
+                                                            <button
+                                                                onClick={() => {
+                                                                    const current = draftItem?.seats || 1
+                                                                    if (current < left) {
+                                                                        setDraftSelection(draftSelection.map(d => d.roomId === room.id ? { ...d, seats: d.seats + 1 } : d))
+                                                                    }
+                                                                }}
+                                                                className="w-8 h-8 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-bold flex items-center justify-center transition-colors"
+                                                            >+</button>
+                                                        </div>
+                                                    )}
+
+                                                    {room.details && <p className="text-xs mt-2 truncate opacity-70 font-medium italic mb-2">"{room.details}"</p>}
+
+                                                    {roomAllotments.length > 0 && (
+                                                        <div className="mt-4 pt-3 border-t border-gray-100 space-y-2">
+                                                            {roomAllotments.map(allot => {
+                                                                const displaySeats = allot.seats_allotted || room.capacity_seats;
+                                                                return (
+                                                                    <div key={allot.id} className="flex justify-between items-center gap-2">
+                                                                        <div className="min-w-0">
+                                                                            <p className="text-[9px] uppercase font-black opacity-40 mb-0.5">
+                                                                                {allot.allotment_type === 'Youth Prabhujis' ? 'Youth' : 'Gen'} • {displaySeats} {displaySeats === 1 ? 'Seat' : 'Seats'}
+                                                                            </p>
+                                                                            <p className="text-xs font-black truncate text-indigo-950">
+                                                                                {baces.find(b => b.id === allot.bace_id)?.name || 'BACE'}
+                                                                            </p>
+                                                                        </div>
+                                                                        {allot.bace_id === selectedBaceId && allot.allotment_type === allocationType && (
+                                                                            <button
+                                                                                onClick={(e) => { e.stopPropagation(); handleRemoveAllotment(allot.id); }}
+                                                                                className="shrink-0 bg-red-50 text-red-600 px-2.5 py-1.5 rounded-xl font-black text-[9px] hover:bg-red-600 hover:text-white transition-all uppercase shadow-sm active:scale-95"
+                                                                            >
+                                                                                Remove
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                )
+                                                            })}
                                                         </div>
                                                     )}
                                                 </div>
@@ -329,12 +368,12 @@ export default function AllotmentEngine() {
                             {draftSelection.length > 0 && (
                                 <div className="p-4 md:p-6 border-t border-gray-200 bg-white/80 backdrop-blur-md flex flex-col sm:flex-row justify-between items-center gap-4 shadow-[0_-8px_30px_rgb(0,0,0,0.06)] z-20">
                                     <div className="flex items-center gap-4 text-center sm:text-left w-full sm:w-auto">
-                                        <div className="hidden sm:flex w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl items-center justify-center font-black text-xl shadow-inner border border-indigo-100">
-                                            {draftSelection.length}
+                                        <div className="hidden sm:flex w-16 h-12 bg-indigo-50 text-indigo-600 rounded-2xl items-center justify-center font-black text-xl shadow-inner border border-indigo-100">
+                                            {draftCapacity}
                                         </div>
                                         <div>
-                                            <p className="text-xs sm:text-sm font-black text-gray-800">Assigning {draftSelection.length} New Rooms</p>
-                                            <p className="text-[11px] text-gray-500 font-bold uppercase tracking-widest">+ {draftCapacity} Seats for {selectedBace.name}</p>
+                                            <p className="text-xs sm:text-sm font-black text-gray-800">Assigning {draftCapacity} New Seats</p>
+                                            <p className="text-[11px] text-gray-500 font-bold uppercase tracking-widest">In {draftSelection.length} {draftSelection.length === 1 ? 'Room' : 'Rooms'} for {selectedBace.name}</p>
                                         </div>
                                     </div>
                                     <button
