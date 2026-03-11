@@ -74,10 +74,6 @@ export default function Dashboard() {
             }, 0)
     }
 
-    const getVacantRooms = () => {
-        return dataState.rooms.filter(r => getOccupiedSeats(r.id) < r.capacity_seats)
-    }
-
     const handleFileUpload = async (e: any) => {
         const file = e.target.files[0]
         if (!file) return
@@ -268,57 +264,6 @@ export default function Dashboard() {
                     </div>
                 </div>
 
-            </div>
-
-            {/* Vacant Space Optimization */}
-            <div className="mt-2 bg-indigo-50/50 rounded-2xl border border-indigo-100 p-4 sm:p-6 flex-1 flex flex-col min-h-[300px]">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 sm:mb-6">
-                    <div>
-                        <h2 className="text-lg md:text-xl font-bold text-indigo-900 flex items-center gap-2">
-                            <Building2 className="w-5 h-5 sm:w-6 sm:h-6 text-indigo-600" /> Space Optimization Planner
-                        </h2>
-                        <p className="text-xs sm:text-sm text-indigo-700/70 mt-1 font-medium italic">Track available beds across all ashram houses.</p>
-                    </div>
-                    <div className="bg-white px-3 sm:px-4 py-2 rounded-xl text-indigo-700 font-black text-xs sm:text-sm border border-indigo-100 shadow-sm flex items-center justify-center gap-2 w-full sm:w-auto">
-                        <span>{getVacantRooms().length} Rooms</span>
-                        <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-indigo-300"></span>
-                        <span className="text-green-600">
-                            {getVacantRooms().reduce((sum, r) => sum + (r.capacity_seats - getOccupiedSeats(r.id)), 0)} Beds Empty
-                        </span>
-                    </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto bg-white/50 rounded-xl p-4 border border-indigo-100">
-                    <div className="flex flex-wrap gap-2.5">
-                        {getVacantRooms().length === 0 ? (
-                            <div className="w-full py-12 flex flex-col items-center justify-center text-indigo-300">
-                                <CheckCircle className="w-12 h-12 mb-3 opacity-50" />
-                                <p className="text-sm font-bold uppercase tracking-widest text-indigo-400">All spaces are fully utilized</p>
-                            </div>
-                        ) : (
-                            getVacantRooms().map(room => {
-                                const ashram = dataState.ashrams.find(a => a.id === room.ashram_id)
-                                const left = room.capacity_seats - getOccupiedSeats(room.id)
-                                return (
-                                    <div
-                                        key={room.id}
-                                        className="bg-white border border-indigo-100 text-indigo-900 px-3.5 py-2.5 rounded-xl text-sm font-bold shadow-sm flex items-center gap-3 hover:border-indigo-300 hover:shadow-md transition-all cursor-default"
-                                    >
-                                        <div className="flex flex-col">
-                                            <span className="text-indigo-600 text-[10px] uppercase font-black tracking-wider opacity-80">{ashram?.name}</span>
-                                            <span className="text-xs">{room.capacity_seats} Seater</span>
-                                        </div>
-                                        <div className="w-[1px] h-6 bg-indigo-100 mx-1" />
-                                        <div className="flex items-center gap-2 text-green-600 bg-green-50 px-2.5 py-1 rounded-lg">
-                                            <span className="text-base font-black">{left}</span>
-                                            <span className="text-[10px] uppercase font-black tracking-widest opacity-80">Slots Left</span>
-                                        </div>
-                                    </div>
-                                )
-                            })
-                        )}
-                    </div>
-                </div>
             </div>
         </div>
     )

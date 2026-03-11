@@ -1,11 +1,13 @@
 import { useState, useEffect } from 'react'
-import { Building2, Users, ClipboardList, LayoutDashboard, LogOut, Menu, X } from 'lucide-react'
+import { Building2, Users, ClipboardList, LayoutDashboard, LogOut, Menu, X, PieChart } from 'lucide-react'
 import { supabase } from './supabaseClient'
 import AshramsManagement from './components/AshramsManagement'
 import BACESManagement from './components/BACESManagement'
 import AllotmentEngine from './components/AllotmentEngine'
 import Dashboard from './components/Dashboard'
 import Login from './components/Login'
+import SpacePlanner from './components/SpacePlanner'
+import OccupancyReports from './components/OccupancyReports'
 
 function App() {
   const [activeTab, setActiveTab] = useState('dashboard')
@@ -37,6 +39,8 @@ function App() {
     { id: 'ashrams', label: 'Ashrams', icon: Building2 },
     { id: 'baces', label: 'BACES', icon: Users },
     { id: 'allotments', label: 'Allotments', icon: ClipboardList },
+    { id: 'space', label: 'Space Planner', icon: Building2 },
+    { id: 'reports', label: 'Occupancy Reports', icon: PieChart },
   ]
 
   const renderContent = () => {
@@ -45,6 +49,8 @@ function App() {
       case 'ashrams': return <AshramsManagement />
       case 'baces': return <BACESManagement />
       case 'allotments': return <AllotmentEngine />
+      case 'space': return <SpacePlanner />
+      case 'reports': return <OccupancyReports />
       default: return <Dashboard />
     }
   }
